@@ -49,16 +49,12 @@
     }
 
     import_paths : [..] string;
-    array_add(*import_paths, tprint("%modules", #filepath));
+    array_add(*import_paths, tprint("%modules/Ilo/modules", #filepath));
 
     options.output_path = output_path;
     if is_release  set_optimization(*options, .OPTIMIZED);
 
     if target_is_wasm {
-        // Settings from jai/examples/wasm/first.jai.
-        wasm_example_path := tprint("%/examples/wasm", compiler_get_base_path()); // @Robustness: depends on the Jai example folder.
-        array_add(*import_paths, tprint("%/modules", wasm_example_path));
-
         options.output_type                         = .EXECUTABLE;
         options.backend                             = .LLVM;
         options.os_target                           = .WASM;
@@ -73,10 +69,13 @@
         STACK_SIZE :: 24 * 1024;
         options.additional_linker_arguments = .[
             "--stack-first", "-z", tprint("stack-size=%", STACK_SIZE),
-            tprint("%/walloc.o", wasm_example_path),
+            tprint("%/modules/Ilo/modules/walloc.o", #filepath),
         ];
     } else {
-        options.output_executable_name = "first";
+        options.output_executable_name = "game";
+        // We're forced to currently use the LLVM backend, because
+        // raddbg only works with it for some reasons.
+        options.backend                             = .LLVM;
     }
 
     for options.import_path  array_add(*import_paths, it);
@@ -85,6 +84,7 @@
 
     if target_is_wasm  remap_import(w, "*", "Default_Allocator", "Walloc");
 
+    add_build_string(tprint("DEBUG_BUILD :: %;", !is_release), w);
     add_build_file(tprint("%main.jai", #filepath), w);
 
     if target_is_wasm {

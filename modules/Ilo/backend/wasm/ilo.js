@@ -109,6 +109,7 @@ const KEYS = {
     Backspace: 8, Tab: 9, Enter: 13, Space: 32,
     ArrowUp: 128, ArrowDown: 129, ArrowLeft: 130, ArrowRight: 131,
     ShiftLeft: 132, ShiftRight: 132, ControlLeft: 133, ControlRight: 133, AltLeft: 134, AltRight: 134,
+    F1: 138, F2: 139, F3: 140, F4: 141,
 };
 for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") KEYS["Key"   + c] = c.charCodeAt(0);
 for (const c of "0123456789")                 KEYS["Digit" + c] = c.charCodeAt(0);

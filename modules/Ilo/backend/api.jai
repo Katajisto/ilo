@@ -1,20 +1,26 @@
 #scope_export
 
-WIDTH  :: 640;
-HEIGHT :: 360;
+WIDTH  :: 480;
+HEIGHT :: 270; 
 
 STEP_SECONDS :: 1.0 / 480.0;
+
+ilo_init :: () {
+    screen      = make_image(WIDTH, HEIGHT);
+    init_buffers();
+    load_animation_atlas_from_pack();
+}
 
 // update runs at a fixed STEP_SECONDS. draw runs once on each display refresh and must not change game state.
 // sound runs after draw and must fill all samples: left, right, left, right, at SOUND_RATE.
 // On WASM, run returns at once and the browser calls into Ilo after that.
 run :: (title : string, update : (), draw : (), sound : (samples : [] s16) = null) {
-    screen      = make_image(WIDTH, HEIGHT);
     game_update = update;
     game_draw   = draw;
     game_sound  = sound;
     pack        = impl_load_pack();
     if pack  Simple_Package.init_from_memory(*package, pack, "data.pack");
+    ilo_init();
     impl_run(title);
 }
 
@@ -38,6 +44,7 @@ Key :: enum u8 {
     MOUSE_LEFT   :: 135;
     MOUSE_MIDDLE :: 136;
     MOUSE_RIGHT  :: 137;
+    F1 :: 138; F2; F3; F4;
 }
 
 key_down    : [256] bool;
@@ -46,6 +53,9 @@ key_pressed : [256] bool; // True in one update for each press.
 // In screen pixels, capped to the screen.
 mouse_x : s32;
 mouse_y : s32;
+
+// Game time in seconds: STEP_SECONDS more for each update.
+time : float64;
 
 // A file from the assets folder, by its path in that folder, for example "sprites/player.qoi".
 pack_file :: (name : string) -> data : [] u8, found : bool {
@@ -76,14 +86,16 @@ tick :: (now_seconds : float64) {
     if has_ticked {
         accumulator += min(now_seconds - last_tick_seconds, MAX_CATCH_UP_SECONDS);
         while accumulator >= STEP_SECONDS {
+            engine_tick();
             game_update();
+            time += STEP_SECONDS;
             for * key_pressed  it.* = false;
             accumulator -= STEP_SECONDS;
         }
     }
     has_ticked        = true;
     last_tick_seconds = now_seconds;
-    game_draw();
+    engine_draw();
 
     for * screen.pixels  it.* |= 0xFF00_0000;
 }
@@ -95,6 +107,15 @@ tick :: (now_seconds : float64) {
 Simple_Package :: #import,file "../modules/Simple_Package.jai";
 
 MAX_CATCH_UP_SECONDS :: 0.1;
+
+engine_draw :: () {
+    game_draw();
+    render_buffers_to_screen();
+}
+
+engine_tick :: () {
+    tick_debug_tools();
+}
 
 package : Simple_Package.Load_Package;
 

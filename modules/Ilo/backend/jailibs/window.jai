@@ -77,6 +77,10 @@ native_key :: (code : Key_Code) -> Key {
         case .MOUSE_BUTTON_LEFT;    return .MOUSE_LEFT;
         case .MOUSE_BUTTON_MIDDLE;  return .MOUSE_MIDDLE;
         case .MOUSE_BUTTON_RIGHT;   return .MOUSE_RIGHT;
+        case .F1;                   return .F1;
+        case .F2;                   return .F2;
+        case .F3;                   return .F3;
+        case .F4;                   return .F4;
     }
     // Up to the arrows, Key has the same values as Key_Code.
     if code <= .ARROW_RIGHT  return cast(Key) code;

@@ -2,6 +2,7 @@
 
 clear :: (color : u32) {
     fill(*screen, color);
+    clear_buffers();
 }
 
 fill_rect :: (x : s32, y : s32, width : s32, height : s32, color : u32) {
