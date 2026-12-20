@@ -2,21 +2,30 @@
 // jai first.jai - release          builds/<cpu>-release
 // jai first.jai - wasm             builds/web-debug
 // jai first.jai - wasm release     builds/web-release
+// jai first.jai - release iprof    iprof profiler, only native builds
 
-#run {
+#run,stallable {
     set_build_options_dc(.{do_output = false});
 
     target_is_wasm := false;
     is_release     := false;
+    use_iprof      := false;
     for get_build_options().compile_time_command_line {
         if it == "wasm" {
             target_is_wasm = true;
         } else if it == "release" {
             is_release = true;
+        } else if it == "iprof" {
+            use_iprof = true;
         } else {
-            compiler_report(tprint("Unknown argument '%'. Use 'wasm', 'release' or both.", it));
+            compiler_report(tprint("Unknown argument '%'. Use 'wasm', 'release', 'iprof' or a mix.", it));
             return;
         }
+    }
+
+    if use_iprof && target_is_wasm {
+        compiler_report("Iprof only works in native builds.");
+        return;
     }
 
     w := compiler_create_workspace(ifx target_is_wasm then "Wasm" else "Native");
@@ -84,8 +93,38 @@
 
     if target_is_wasm  remap_import(w, "*", "Default_Allocator", "Walloc");
 
+    plugins   : [..] *Metaprogram_Plugin;
+    to_create : [..] Plugin_To_Create;
+    if use_iprof {
+        iprof := array_add(*to_create);
+        iprof.name = "Iprof";
+        array_add(*iprof.options, "-modules");
+    }
+    if !init_plugins(to_create, *plugins, w) {
+        compiler_report("Cannot start the metaprogram plugins.");
+        return;
+    }
+
+    if use_iprof {
+        flags : Intercept_Flags;
+        for plugins  if it.before_intercept  it.before_intercept(it, *flags);
+        compiler_begin_intercept(w, flags);
+        for plugins  if it.add_source  it.add_source(it);
+    }
+
     add_build_string(tprint("DEBUG_BUILD :: %;", !is_release), w);
     add_build_file(tprint("%main.jai", #filepath), w);
+
+    if use_iprof {
+        while true {
+            message := compiler_wait_for_message();
+            for plugins  if it.message  it.message(it, message);
+            if message.kind == .COMPLETE  break;
+        }
+        compiler_end_intercept(w);
+        for plugins  if it.finish    it.finish(it);
+        for plugins  if it.shutdown  it.shutdown(it);
+    }
 
     if target_is_wasm {
         page_source_path := tprint("%modules/Ilo/backend/wasm", #filepath);
@@ -99,4 +138,5 @@
 #import "Compiler";
 #import "File";
 #import "File_Utilities";
+#import "Metaprogram_Plugins";
 #import,file "modules/Ilo/pack_build.jai";

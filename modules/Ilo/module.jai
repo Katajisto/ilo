@@ -11,6 +11,7 @@ Qoi :: #import,file "modules/Qoi.jai";
 #load "dbg.jai";
 #load "shade.jai";
 #load "backend/api.jai";
+#load "world.jai";
 
 #if OS == .WASM {
     #load "backend/wasm/index.jai";

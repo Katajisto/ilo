@@ -16,6 +16,8 @@ world_to_screen :: (camera : *Camera, position : Vector3) -> (s32, s32) {
     return cast(s32) floor(x), cast(s32) floor(y);
 }
 
+
+
 world_to_depth_offset :: (position : Vector3) -> s32 {
     return cast(s32) floor((position.x + position.y + position.z) * 8 * 64);
 }

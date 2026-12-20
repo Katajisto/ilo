@@ -17,10 +17,13 @@ update :: () {
 
 draw :: () {
     Ilo.clear(Ilo.color_rgb(0x000000));
-    Ilo.draw_animation_frame("tiles.grass/r0", 0, .{1,0,0}, *camera);    
-    Ilo.draw_animation_frame("tiles.model/r0", 0, .{0,0,1}, *camera);    
-    Ilo.draw_animation_frame("tiles.model/r0", 0, .{0,0,0}, *camera);    
-    Ilo.draw_animation_frame("tiles.model/r0", 0, .{0,0,2}, *camera);    
-    Ilo.draw_animation_frame("tiles.model/r0", 0, .{0,0,3}, *camera);    
-    Ilo.draw_animation_frame("tiles.model/r0", 0, .{0,0,4}, *camera);    
+
+    grass := Ilo.get_animation_handle("tiles.grass/r0");
+    if !grass.valid return;
+    
+    for x: 0..1000 {
+        for y : 0..1000 {
+            Ilo.draw_animation_frame(grass, 0, .{cast(float)x,cast(float)y,0}, *camera);    
+        }
+    }
 }

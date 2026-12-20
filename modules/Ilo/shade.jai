@@ -11,7 +11,7 @@ shade :: (t : Texel) -> color : u32, visible : bool {
                 return t.depth, true;
         }
     } else {
-        
+        return pixel_shader(t), true;
     }
 }
 
@@ -26,6 +26,7 @@ vector_to_rgba :: (color : Vector3) -> u32 {
 }
 
 pixel_shader :: (t : Texel) -> color : u32 {
+    return t.albedo;
     albedo := to_rgba_vector(t.albedo);
     normal := to_rgba_vector(t.normal).xyz * 2 - Vector3.{1,1,1};
     

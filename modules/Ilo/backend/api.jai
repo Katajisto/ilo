@@ -9,6 +9,7 @@ ilo_init :: () {
     screen      = make_image(WIDTH, HEIGHT);
     init_buffers();
     load_animation_atlas_from_pack();
+    load_worlds_from_pack();
 }
 
 // update runs at a fixed STEP_SECONDS. draw runs once on each display refresh and must not change game state.
@@ -109,8 +110,12 @@ Simple_Package :: #import,file "../modules/Simple_Package.jai";
 MAX_CATCH_UP_SECONDS :: 0.1;
 
 engine_draw :: () {
+    t0 := current_time_monotonic();
     game_draw();
+    t1 := current_time_monotonic();
     render_buffers_to_screen();
+    t2 := current_time_monotonic();    
+    print("frametime: %µs, game_draw: %µs, shading: %µs\n", to_microseconds(t2-t0), to_microseconds(t1-t0), to_microseconds(t2-t1));
 }
 
 engine_tick :: () {

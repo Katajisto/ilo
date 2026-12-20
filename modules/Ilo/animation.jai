@@ -62,25 +62,38 @@ load_animation_atlas_from_pack :: () {
     }
 }
 
-draw_animation_frame :: (query : string, frame : s32, position: Vector3, camera : *Camera) {
-    sheet_name, animation_name := parse_animation_query(query);
 
+Animation_Handle :: struct {
+    valid     : bool = false;
+    animation : *Animation;
+    sheet     : *Spritesheet;
+}
+
+get_animation_handle :: (query : string) -> Animation_Handle {
+    sheet_name, animation_name := parse_animation_query(query);
     sheet := table_find_pointer(*g_animation_atlas.sheets, sheet_name);
     if !sheet {
         log_error("Ilo: no sheet '%'.\n", sheet_name);
-        return;
+        return .{};
     }
     animation := table_find_pointer(*sheet.animations, animation_name);
     if !animation {
         log_error("Ilo: no animation '%' in sheet '%'.\n", animation_name, sheet_name);
-        return;
+        return .{};
     }
-    if frame < 0 || frame >= animation.frame.count {
-        log_error("Ilo: '%' has no frame %, only %.\n", query, frame, animation.frame.count);
-        return;
-    }
+    return .{
+        true,
+        animation,
+        sheet,
+    };
+}
 
-    draw_sprite(animation.frame[frame], position, camera, sheet);
+draw_animation_frame :: (handle : Animation_Handle, frame : s32, position: Vector3, camera : *Camera) {
+    if frame < 0 || frame >= handle.animation.frame.count {
+        log_error("Ilo: '%' has no frame %, only %.\n", handle.animation.name, frame, handle.animation.frame.count);
+        return;
+    }
+    draw_sprite(handle.animation.frame[frame], position, camera, handle.sheet);
 }
 
 Blend_Mode :: enum {
@@ -128,6 +141,8 @@ draw_sprite :: (
     y0 := max(y, 0);
     x1 := min(x + frame.width,  dest_albedo.width);
     y1 := min(y + frame.height, dest_albedo.height);
+
+    if x0 >= x1 || y0 >= y1 return;
 
     basedepth := cast,no_check(u32)world_to_depth_offset(position) + DEPTH_BIAS;
 
