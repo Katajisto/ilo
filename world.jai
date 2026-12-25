@@ -16,45 +16,59 @@ World :: struct {
     blocks : [..]Block_Placement;
 }
 
+// Worlds are allocated one by one and never move, so a *World stays good when the pack is reloaded.
 Worlds :: struct {
-    worlds : [..] World;
+    worlds : [..] *World;
 }
 
 g_worlds : Worlds;
+g_world_hashes : Table(string, u64);  // Of the pack entry each world was last read from. The keys are the worlds' names.
 
 WORLDS_FOLDER    :: "worlds";
 WORLD_EXTENSION  :: ".world";
 
+// Reads the worlds in the pack. On a reload, a world is read again only if its entry changed, so a
+// world that was changed in the game and not saved is not lost to a reload of something else.
 load_worlds_from_pack :: () {
-    package : Simple_Package.Load_Package;
-    if !pack || !Simple_Package.init_from_memory(*package, pack, "data.pack") {
-        log_error("Ilo: no pack to load worlds from.\n");
-        return;
-    }
-
     for package.entries {
         if !begins_with(it.name, WORLDS_FOLDER) || !ends_with(it.name, WORLD_EXTENSION)  continue;
 
-        ok, world := Jaison.json_parse_string(cast(string) it.data, World);
+        name := path_strip_extension(path_filename(it.name));
+        hash := hash_bytes(it.data);
+        existing := find_world(name);
+        known := table_find_pointer(*g_world_hashes, name);
+        if existing && known && known.* == hash  continue;
+
+        ok, parsed := Jaison.json_parse_string(cast(string) it.data, World);
         if !ok {
             log_error("Ilo: cannot read world '%'.\n", it.name);
             continue;
         }
-        world.name = copy_string(path_strip_extension(path_filename(it.name)));
-        array_add(*g_worlds.worlds, world);
+
+        if existing {
+            array_free(existing.blocks);
+            existing.blocks = parsed.blocks;
+        } else {
+            existing = New(World);
+            existing.* = parsed;
+            existing.name = copy_string(name);
+            array_add(*g_worlds.worlds, existing);
+        }
+        table_set(*g_world_hashes, existing.name, hash);
     }
 }
 
 find_world :: (name : string) -> *World {
-    for * g_worlds.worlds  if it.name == name  return it;
+    for g_worlds.worlds  if it.name == name  return it;
     return null;
 }
 
 add_world :: (name : string) -> *World {
     existing := find_world(name);
     if existing  return existing;
-    world := array_add(*g_worlds.worlds);
+    world := New(World);
     world.name = copy_string(name);
+    array_add(*g_worlds.worlds, world);
     return world;
 }
 
@@ -76,7 +90,7 @@ add_world :: (name : string) -> *World {
 
     save_all_worlds :: () -> bool {
         ok := true;
-        for * g_worlds.worlds  if !save_world(it)  ok = false;
+        for g_worlds.worlds  if !save_world(it)  ok = false;
         return ok;
     }
 
@@ -90,3 +104,4 @@ add_world :: (name : string) -> *World {
 Jaison         :: #import,dir  "modules/Jaison";
 Simple_Package :: #import,file "modules/Simple_Package.jai";
 #import "String";
+#import "Hash_Table";

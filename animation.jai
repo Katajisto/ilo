@@ -12,17 +12,21 @@ Animation :: struct {
     frame : []Frame;
 }
 
+// Sheets and animations are allocated one by one and never move, so an Animation_Handle stays good
+// when the pack is reloaded: the sheet is filled in again in the same place.
 Spritesheet :: struct {
+    name  : string;
     image : Image;
-    // Baked by ilovox, with the same layout as image. Empty in other sheets. The ilovox README has the encodings.
+    // Baked by the editor, with the same layout as image. Empty in other sheets.
     normal, depth, material, ao : Image;
-    animations : Table(string, Animation);
+    animations : Table(string, *Animation);  // The keys are the animations' own names.
+    source_hash : u64;  // Of the pack entries it was made from, to tell on a reload if they changed.
 }
 
 #scope_file
 
 Animation_Atlas :: struct {
-    sheets : Table(string, Spritesheet);
+    sheets : Table(string, *Spritesheet);  // The keys are the sheets' own names.
 }
 
 g_animation_atlas : Animation_Atlas; 
@@ -30,38 +34,58 @@ g_animation_atlas : Animation_Atlas;
 
 #scope_export
 
+// Makes the atlas match the pack. Called at start and after each reload. A sheet whose entries did not
+// change is left alone, a changed one is decoded again into the same Spritesheet, and a sheet that is
+// no longer in the pack is emptied, so that nothing draws stale pictures.
 load_animation_atlas_from_pack :: () {
-    package : Simple_Package.Load_Package;
-    if !pack || !Simple_Package.init_from_memory(*package, pack, "data.pack") {
-        log_error("Ilo: no pack to load animations from.\n");
-        return;
-    }
+    seen : [..] string;
+    seen.allocator = temp;
 
     for package.entries {
         if !ends_with(it.name, ".anim")  continue;
         name := path_strip_extension(it.name);
+        array_add(*seen, name);
 
-        sheet : Spritesheet;
+        hash := sheet_source_hash(name);
+        existing_slot := table_find_pointer(*g_animation_atlas.sheets, name);
+        if existing_slot && existing_slot.*.source_hash == hash  continue;
+
+        fresh : Spritesheet;
         image, image_ok := load_qoi(tprint("%.qoi", name));
         if !image_ok {
             log_error("Ilo: no sheet image for '%'.\n", name);
             continue;
         }
-        sheet.image = image;
+        fresh.image = image;
 
-        sheet.normal   = load_qoi(tprint("%.normal.qoi",   name), .RGBA8_RAW);
-        sheet.depth    = load_qoi(tprint("%.depth.qoi",    name), .DEPTH);
-        sheet.material = load_qoi(tprint("%.material.qoi", name), .RGBA8_RAW);
-        sheet.ao       = load_qoi(tprint("%.ao.qoi",       name));
+        fresh.normal   = load_qoi(tprint("%.normal.qoi",   name), .RGBA8_RAW);
+        fresh.depth    = load_qoi(tprint("%.depth.qoi",    name), .DEPTH);
+        fresh.material = load_qoi(tprint("%.material.qoi", name), .RGBA8_RAW);
+        fresh.ao       = load_qoi(tprint("%.ao.qoi",       name));
+        fresh.source_hash = hash;
 
-        if !read_animations(*sheet, it.data) {
+        if !read_animations(*fresh, it.data) {
             log_error("Ilo: '%' is not a version 1 .anim file.\n", it.name);
+            free_images(*fresh);
             continue;
         }
-        table_set(*g_animation_atlas.sheets, name, sheet);
+
+        if existing_slot {
+            replace_sheet(existing_slot.*, *fresh);
+        } else {
+            sheet := New(Spritesheet);
+            sheet.* = fresh;
+            sheet.name = copy_string(name);
+            table_set(*g_animation_atlas.sheets, sheet.name, sheet);
+        }
+    }
+
+    for sheet : g_animation_atlas.sheets {
+        found := false;
+        for seen  if it == sheet.name  found = true;
+        if !found  clear_sheet(sheet);
     }
 }
-
 
 Animation_Handle :: struct {
     valid     : bool = false;
@@ -71,20 +95,20 @@ Animation_Handle :: struct {
 
 get_animation_handle :: (query : string) -> Animation_Handle {
     sheet_name, animation_name := parse_animation_query(query);
-    sheet := table_find_pointer(*g_animation_atlas.sheets, sheet_name);
-    if !sheet {
+    sheet_slot := table_find_pointer(*g_animation_atlas.sheets, sheet_name);
+    if !sheet_slot {
         log_error("Ilo: no sheet '%'.\n", sheet_name);
         return .{};
     }
-    animation := table_find_pointer(*sheet.animations, animation_name);
-    if !animation {
+    animation_slot := table_find_pointer(*sheet_slot.*.animations, animation_name);
+    if !animation_slot {
         log_error("Ilo: no animation '%' in sheet '%'.\n", animation_name, sheet_name);
         return .{};
     }
     return .{
         true,
-        animation,
-        sheet,
+        animation_slot.*,
+        sheet_slot.*,
     };
 }
 
@@ -215,7 +239,7 @@ load_qoi :: (name : string, format : Pixel_Format = .RGBA8_PREMULTIPLIED) -> Ima
     return image, true;
 }
 
-// The layout is described in aseprite_build.jai. Names point into data.
+// The .anim layout: "ILOA", version 1, then frames and animations, all s32. The editor writes it.
 read_animations :: (sheet : *Spritesheet, data : [] u8) -> bool {
     rest := cast(string) data;
     if rest.count < 8 || read_string(*rest, 4) != "ILOA" || read_s32(*rest) != 1  return false;
@@ -232,13 +256,74 @@ read_animations :: (sheet : *Spritesheet, data : [] u8) -> bool {
 
     animation_count := read_s32(*rest);
     for 1..animation_count {
-        animation : Animation;
-        animation.name  = read_string(*rest, read_s32(*rest));
+        animation := New(Animation);
+        animation.name  = copy_string(read_string(*rest, read_s32(*rest)));
         animation.frame = NewArray(read_s32(*rest), Frame);
         for * animation.frame  it.* = all_frames[read_s32(*rest)];
         table_set(*sheet.animations, animation.name, animation);
     }
     return true;
+}
+
+free_images :: (sheet : *Spritesheet) {
+    array_free(sheet.image.pixels);
+    array_free(sheet.normal.pixels);
+    array_free(sheet.depth.pixels);
+    array_free(sheet.material.pixels);
+    array_free(sheet.ao.pixels);
+    sheet.image    = .{};
+    sheet.normal   = .{};
+    sheet.depth    = .{};
+    sheet.material = .{};
+    sheet.ao       = .{};
+}
+
+// Empties a sheet that is not in the pack any more. Its animations stay, with no frames.
+clear_sheet :: (sheet : *Spritesheet) {
+    free_images(sheet);
+    for animation : sheet.animations {
+        array_free(animation.frame);
+        animation.frame = .[];
+    }
+    sheet.source_hash = 0;
+}
+
+// Puts what was loaded into an existing sheet, so that every handle to it and to its animations stays good.
+// An animation that is gone keeps its place with no frames. fresh is used up.
+replace_sheet :: (sheet : *Spritesheet, fresh : *Spritesheet) {
+    free_images(sheet);
+    sheet.image    = fresh.image;
+    sheet.normal   = fresh.normal;
+    sheet.depth    = fresh.depth;
+    sheet.material = fresh.material;
+    sheet.ao       = fresh.ao;
+    sheet.source_hash = fresh.source_hash;
+
+    for animation : sheet.animations {
+        array_free(animation.frame);
+        animation.frame = .[];
+    }
+    for animation : fresh.animations {
+        slot := table_find_pointer(*sheet.animations, animation.name);
+        if slot {
+            slot.*.frame = animation.frame;
+            free(animation.name);
+            free(animation);
+        } else {
+            table_set(*sheet.animations, animation.name, animation);
+        }
+    }
+    deinit(*fresh.animations);
+}
+
+// A number for the pack entries a sheet is made of, which changes if any of them does.
+sheet_source_hash :: (name : string) -> u64 {
+    hash := FNV_SEED;
+    for suffix : string.[".anim", ".qoi", ".normal.qoi", ".depth.qoi", ".material.qoi", ".ao.qoi"] {
+        data, found := pack_file(tprint("%%", name, suffix));
+        hash = hash_bytes(data, hash ^ cast(u64) (ifx found then 1 else 0));
+    }
+    return hash;
 }
 
 read_string :: (rest : *string, count : s64) -> string {

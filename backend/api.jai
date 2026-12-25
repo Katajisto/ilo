@@ -21,6 +21,7 @@ run :: (title : string, update : (), draw : (), sound : (samples : [] s16) = nul
     game_sound  = sound;
     pack        = impl_load_pack();
     if pack  Simple_Package.init_from_memory(*package, pack, "data.pack");
+    #if OS != .WASM  pack_stamp = impl_pack_stamp();
     ilo_init();
     impl_run(title);
 }
@@ -81,6 +82,7 @@ release_all_keys :: () {
 }
 
 tick :: (now_seconds : float64) {
+    #if OS != .WASM  poll_pack_reload(now_seconds);
     mouse_x = clamp(mouse_x, 0, WIDTH  - 1);
     mouse_y = clamp(mouse_y, 0, HEIGHT - 1);
 
@@ -99,6 +101,55 @@ tick :: (now_seconds : float64) {
     engine_draw();
 
     for * screen.pixels  it.* |= 0xFF00_0000;
+}
+
+package : Simple_Package.Load_Package;
+
+#if OS != .WASM {
+    // Looks at the pack file a few times a second and, if it is a different file, switches to it. This is at
+    // the start of a tick, between frames, so nothing is drawing from the old one.
+    poll_pack_reload :: (now_seconds : float64) {
+        if now_seconds < next_pack_check  return;
+        next_pack_check = now_seconds + PACK_CHECK_SECONDS;
+
+        stamp := impl_pack_stamp();
+        if stamp == pack_stamp  return;
+        pack_stamp = stamp;  // Whether it works or not, this file is not tried again.
+        if !stamp  return;   // Gone: the pack in memory stays.
+        reload_pack();
+    }
+
+    // Reads the new pack fully before anything is replaced, so a pack that cannot be read changes nothing.
+    // The old one is freed at the end: nothing keeps pointers into it, because decoded sheets, animations and
+    // worlds copy what they need.
+    reload_pack :: () {
+        new_pack := impl_load_pack();
+        if !new_pack  return;
+
+        new_package : Simple_Package.Load_Package;
+        if !Simple_Package.init_from_memory(*new_package, new_pack, "data.pack") {
+            log_error("Ilo: the new data.pack cannot be read. Keeping the old one.\n");
+            array_free(new_pack);
+            return;
+        }
+
+        old_pack    := pack;
+        old_package := package;
+        pack    = new_pack;
+        package = new_package;
+
+        load_animation_atlas_from_pack();
+        load_worlds_from_pack();
+
+        array_free(old_package.entries);
+        deinit(*old_package.lookup);
+        array_free(old_pack);
+        print("Ilo: reloaded data.pack.\n");
+    }
+
+    pack_stamp       : u64;
+    next_pack_check  : float64;
+    PACK_CHECK_SECONDS :: 0.25;
 }
 
 #scope_file
@@ -121,8 +172,6 @@ engine_draw :: () {
 engine_tick :: () {
     tick_debug_tools();
 }
-
-package : Simple_Package.Load_Package;
 
 game_update       : ();
 game_draw         : ();
