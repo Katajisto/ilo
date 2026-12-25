@@ -87,6 +87,6 @@ add_world :: (name : string) -> *World {
 
 #scope_file
 
-Jaison         :: #import "Jaison";
+Jaison         :: #import,dir  "modules/Jaison";
 Simple_Package :: #import,file "modules/Simple_Package.jai";
 #import "String";

@@ -1,8 +1,0 @@
-// raddbg 0.9.30 project file
-
-target:
-{
-  executable: "builds/x86-debug/game"
-  working_directory: "builds/x86-debug/"
-  enabled: 1
-}
