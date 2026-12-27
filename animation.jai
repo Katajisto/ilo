@@ -12,21 +12,18 @@ Animation :: struct {
     frame : []Frame;
 }
 
-// Sheets and animations are allocated one by one and never move, so an Animation_Handle stays good
-// when the pack is reloaded: the sheet is filled in again in the same place.
 Spritesheet :: struct {
     name  : string;
     image : Image;
-    // Baked by the editor, with the same layout as image. Empty in other sheets.
     normal, depth, material, ao : Image;
-    animations : Table(string, *Animation);  // The keys are the animations' own names.
-    source_hash : u64;  // Of the pack entries it was made from, to tell on a reload if they changed.
+    animations : Table(string, *Animation); 
+    source_hash : u64; // for hot reload diff
 }
 
 #scope_file
 
 Animation_Atlas :: struct {
-    sheets : Table(string, *Spritesheet);  // The keys are the sheets' own names.
+    sheets : Table(string, *Spritesheet);
 }
 
 g_animation_atlas : Animation_Atlas; 
@@ -34,9 +31,6 @@ g_animation_atlas : Animation_Atlas;
 
 #scope_export
 
-// Makes the atlas match the pack. Called at start and after each reload. A sheet whose entries did not
-// change is left alone, a changed one is decoded again into the same Spritesheet, and a sheet that is
-// no longer in the pack is emptied, so that nothing draws stale pictures.
 load_animation_atlas_from_pack :: () {
     seen : [..] string;
     seen.allocator = temp;

@@ -13,22 +13,21 @@ Block_Placement :: struct {
 
 World :: struct {
     name : string;
+    types : [..]string;
     blocks : [..]Block_Placement;
+    sprites : [..][4]Animation_Handle; @JsonIgnore
 }
 
-// Worlds are allocated one by one and never move, so a *World stays good when the pack is reloaded.
 Worlds :: struct {
     worlds : [..] *World;
 }
 
 g_worlds : Worlds;
-g_world_hashes : Table(string, u64);  // Of the pack entry each world was last read from. The keys are the worlds' names.
+g_world_hashes : Table(string, u64);
 
 WORLDS_FOLDER    :: "worlds";
 WORLD_EXTENSION  :: ".world";
 
-// Reads the worlds in the pack. On a reload, a world is read again only if its entry changed, so a
-// world that was changed in the game and not saved is not lost to a reload of something else.
 load_worlds_from_pack :: () {
     for package.entries {
         if !begins_with(it.name, WORLDS_FOLDER) || !ends_with(it.name, WORLD_EXTENSION)  continue;
@@ -48,6 +47,9 @@ load_worlds_from_pack :: () {
         if existing {
             array_free(existing.blocks);
             existing.blocks = parsed.blocks;
+            for existing.types  free(it);
+            array_free(existing.types);
+            existing.types = parsed.types;
         } else {
             existing = New(World);
             existing.* = parsed;
@@ -55,6 +57,26 @@ load_worlds_from_pack :: () {
             array_add(*g_worlds.worlds, existing);
         }
         table_set(*g_world_hashes, existing.name, hash);
+    }
+
+    // Every world, since a sheet may have changed even if the world did not.
+    for g_worlds.worlds  find_world_sprites(it);
+}
+
+find_world_sprites :: (world : *World) {
+    array_resize(*world.sprites, world.types.count);
+    for type, i : world.types {
+        for r : 0..3  world.sprites[i][r] = get_animation_handle(tprint("%/r%", type, r));
+    }
+}
+
+// Each block's sprite on its cell, frame 0. The depth buffer sorts them out.
+draw_world :: (world : *World, camera : *Camera) {
+    for world.blocks {
+        if it.type >= world.sprites.count  continue;
+        handle := world.sprites[it.type][it.variant % 4];
+        if !handle.valid || !handle.animation.frame.count  continue;
+        draw_animation_frame(handle, 0, .{cast(float) it.x, cast(float) it.y, cast(float) it.z}, camera);
     }
 }
 
